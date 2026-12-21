@@ -32,8 +32,13 @@ const {
 } = require('./lib/store');
 const { handleEconomy } = require('./lib/economy');
 const { handleGames } = require('./lib/games');
-const { handleHuntAndShop } = require('./lib/hunt');
-const { handleBattle } = require('./lib/battle');
+const { handleHuntAndShop, ANIMALS, ANIMAL_BY_ID, TIERS, rollTier } = require('./lib/hunt');
+const { handleBattle, resolveUserTeam } = require('./lib/battle');
+const { trackQuest } = require('./lib/quests');
+const { handleWeapons } = require('./lib/weapons');
+const { handlePrayAndAutoHunt } = require('./lib/autohunt');
+const { handleWordAndCountCommands, handlePassiveWordOrCount } = require('./lib/word_count_games');
+const { handleAvatar } = require('./lib/avatar');
 const { handleUtilsAndAi, callGemini, COMMAND_INDEX } = require('./lib/utils_ai');
 const { handleVpsOps, startWatchdog } = require('./lib/vps_ops');
 const { handleFinance } = require('./lib/finance');
@@ -69,6 +74,12 @@ const BARE_COMMANDS = new Set([
   'cf', 'coinflip', 'slot', 's', 'bj', 'blackjack', 'hit', 'stand', 'dan', 'double', 'x2',
   'dice', 'tx', 'rps', 'ott', '8ball', 'pick', 'choose',
   'hunt', 'h', 'zoo', 'z', 'sell', 'shop', 'cuahang', 'buy', 'inv', 'bag', 'use', 'open', 'lb',
+  'gems', 'gem', 'ngoc', 'fuse', 'ghep', 'upgrade',
+  'equip', 'trangbi', 'weapon', 'wp', 'weapons', 'unequip', 'thao',
+  'pray', 'caunguyen', 'curse', 'nguyenrua', 'luck',
+  'autohunt', 'ah', 'huntbot',
+  'noitu', 'nt', 'dem', 'count', 'counting',
+  'avatar', 'avt', 'setavatar',
   'battle', 'bat', 'pvp', 'danh', 'team', 'doi', 'nhan', 'huykeo', 'acceptbattle', 'rejectbattle',
   'chi', 'thu', 'thongke', 'sothuchi', 'tk', 'xoachi', 'delchi', 'setbank', 'vietqr', 'qrpay', 'chia', 'split',
   'hug', 'pat', 'slap', 'bonk', 'poke', 'kiss', 'cry', 'dance', 'smile', 'blush',
@@ -363,10 +374,22 @@ function stripLeadingMention(rawText, msg) {
  * - Hỗ trợ gõ KHÔNG CẦN prefix cho mọi lệnh trong BARE_COMMANDS (vd: "cf all", "daily", "chi 35k ăn sáng")
  * - Hỗ trợ từ khóa ngữ cảnh thông minh khi đang chơi Blackjack hoặc đang có lời cầu hôn
  */
-function parseCommand(text, user) {
+function parseCommand(text, user, chatId = '') {
   const trimmed = String(text || '').trim();
   if (!trimmed) return null;
   const low = trimmed.toLowerCase();
+
+  // 0. Nếu phòng đang mở ván Nối Từ và tin nhắn không có dấu prefix, ưu tiên cho Nối Từ khi 2 tiếng khớp tiếng cần nối
+  const activeWordGame = chatId && db.wordChains && db.wordChains[chatId];
+  if (activeWordGame && activeWordGame.active && !/^[/!.]/.test(trimmed)) {
+    const wcParts = low.replace(/[.,!?;:'"()[\]{}]/g, '').trim().split(/\s+/);
+    if (wcParts.length === 2 && !['noitu', 'nt'].includes(wcParts[0])) {
+      const stripVn = (s) => s.replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (wcParts[0] === activeWordGame.nextSyllable || stripVn(wcParts[0]) === stripVn(activeWordGame.nextSyllable)) {
+        return null;
+      }
+    }
+  }
 
   // 1. Lối tắt theo ngữ cảnh Blackjack (đang trong ván -> ưu tiên rut/dan/x2/h/s/d)
   if (db.blackjack && db.blackjack[user.id]) {
@@ -462,8 +485,15 @@ async function processEvent(ev, ctx) {
   }
   saveDb();
 
-  const parsed = parseCommand(text, user);
+  const parsed = parseCommand(text, user, chatId);
   if (!parsed) {
+    // Kiểm tra trò chơi Nối Từ / Đếm Số (cho phép gõ thẳng số 1, 2, 3 hoặc từ 2 tiếng khi phòng đang mở game!)
+    const wcPassive = handlePassiveWordOrCount(text, user, chatId, isGroup);
+    if (wcPassive !== null) {
+      await ctx.sendMessage(chatId, wcPassive + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      return;
+    }
+
     if (passiveLvUp) await ctx.sendMessage(chatId, passiveLvUp);
 
     // Nếu người dùng bật chế độ Chat AI tự do (aichat on) trong tin nhắn riêng
@@ -550,6 +580,26 @@ async function processEvent(ev, ctx) {
       await ctx.sendMessage(chatId, huntReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
       return;
     }
+
+    const weaponReply = handleWeapons(cmd, arg, user, { ANIMALS, ANIMAL_BY_ID, resolveUserTeam, trackQuest });
+    if (weaponReply !== null) {
+      await ctx.sendMessage(chatId, weaponReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      return;
+    }
+
+    const prayAhReply = handlePrayAndAutoHunt(cmd, arg, user, { mentionedUser }, { ANIMALS, TIERS, rollTier, trackQuest });
+    if (prayAhReply !== null) {
+      await ctx.sendMessage(chatId, prayAhReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      return;
+    }
+
+    const wcReply = handleWordAndCountCommands(cmd, arg, user, chatId, isGroup);
+    if (wcReply !== null) {
+      await ctx.sendMessage(chatId, wcReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      return;
+    }
+
+    if (await handleAvatar(cmd, arg, user, chatId, ctx)) return;
 
     if (await handleVpsOps(cmd, arg, user, chatId, ctx)) return;
     if (await handleFinance(cmd, arg, user, chatId, ctx)) return;

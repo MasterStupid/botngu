@@ -382,10 +382,125 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(await send('dong y', 'u2', 'Bob'), /CHÚC MỪNG HÔN LỄ/);
 
   // Legacy v1 user migration test (missing id, inv, zoo, buffs, cooldowns, bank!)
-  db.users.legacy_u1 = { name: 'OldUser', xp: 50, level: 2, coins: 300, msgs: 10, streak: 1, lastDaily: 0, lastXp: 0 };
-  assert.match(await send('/hunt', 'legacy_u1', 'OldUser', 'c_legacy'), /đi săn/);
+  db.users.legacy_u1 = { name: 'OldUser', xp: 50, level: 2, coins: 300, msgs: 10, streak: 1, lastDaily: 0, lastXp: 0, inv: { huntgem: 3 }, buffs: { luckyUses: 0, huntGemUses: 5 } };
+  assert.match(await send('/hunt', 'legacy_u1', 'OldUser', 'c_legacy'), /Ngọc Săn C1/);
   assert.match(await send('cd', 'legacy_u1', 'OldUser', 'c_legacy'), /TRẠNG THÁI HỒI CHIÊU/);
-  assert.match(await send('quest', 'legacy_u1', 'OldUser', 'c_legacy'), /NHIỆM VỤ HÔM NAY/);
+  assert.match(await send('quest', 'legacy_u1', 'OldUser', 'c_legacy'), /NHIỆM VỤ HÔM NAY.*NHIỆM VỤ TUẦN/s);
+
+  // ── NEW 9 FEATURES COMPREHENSIVE TESTS ──
+  // 1. Tiered Gems (7 levels C1..C7, 3 slots, multi-use, auto-equip, fuse, fuse all)
+  for (const k of Object.keys(u1.inv)) if (/^[hlb]g\d$/.test(k)) delete u1.inv[k];
+  u1.buffs.gems = {};
+  u1.inv.hg1 = 6;
+  u1.inv.lg2 = 3;
+  u1.inv.bg3 = 2;
+  assert.match(await send('gems'), /BẢNG NGỌC/);
+  assert.match(await send('fuse hg1'), /GHÉP NGỌC THÀNH CÔNG.*hg2/s);
+  assert.strictEqual(u1.inv.hg1, 3);
+  assert.strictEqual(u1.inv.hg2, 1);
+  assert.match(await send('fuse all'), /GHÉP NGỌC DÂY CHUYỀN/);
+  assert.match(await send('use hg2 lg3 bg3'), /KÍCH HOẠT NGỌC/);
+  assert.strictEqual(u1.buffs.gems.hunt.tier, 2);
+  assert.strictEqual(u1.buffs.gems.luck.tier, 3);
+  assert.strictEqual(u1.buffs.gems.battle.tier, 3);
+  u1.inv.hg5 = 1;
+  assert.match(await send('use ngoc'), /TRANG BỊ NGỌC MẠNH NHẤT.*C5/s);
+  u1.cooldowns.hunt = 0;
+  assert.match(await send('h'), /Ngọc Săn C5.*Ngọc May Mắn C3/);
+
+  // 2. Upgraded Sell (sell dup, sell Vietnamese tier, sell multi-word animal, team protection)
+  u1.zoo = { chuot: 4, sutu: 3, rong: 2 };
+  u1.team = ['rong', 'sutu'];
+  assert.match(await send('sell dup'), /thú trùng dư thừa/);
+  assert.strictEqual(u1.zoo.chuot, 1);
+  assert.strictEqual(u1.zoo.sutu, 1);
+  assert.strictEqual(u1.zoo.rong, 1);
+  u1.zoo.chuot = 2;
+  assert.match(await send('sell all'), /giữ lại 1 thú đang ở trong đội hình/);
+  assert.strictEqual(u1.zoo.sutu, 1); // protected because in team!
+  u1.zoo.sutu = 2;
+  assert.match(await send('sell su tu 1'), /Sư tử/);
+  assert.strictEqual(u1.zoo.sutu, 1);
+
+  // 3. Pray & Curse
+  u1.cooldowns.pray = 0;
+  u2.cooldowns.pray = 0;
+  assert.match(await send('pray'), /\+3 điểm Pray/);
+  assert.match(await send('luck'), /TỈ LỆ MAY MẮN/);
+  assert.match(await send('pray Alice', 'u2', 'Bob', 'c2'), /cầu nguyện cho Alice/);
+  u1.cooldowns.pray = 0;
+  assert.match(await send('curse Bob'), /thả lời nguyền vui/);
+
+  // 4. AutoHunt / HuntBot
+  u1.coins = 20000;
+  assert.match(await send('ah'), /MÁY SĂN THÚ TỰ ĐỘNG/);
+  assert.match(await send('ah up tocdo'), /Lv\.2/);
+  assert.match(await send('ah 500'), /KHỞI ĐỘNG MÁY SĂN THÚ TỰ ĐỘNG/);
+  assert.match(await send('ah'), /ĐANG TỰ ĐỘNG ĐI SĂN/);
+  u1.huntbot.active.finishAt = Date.now() - 1000;
+  assert.match(await send('ah'), /THU HOẠCH MÁY SĂN THÚ TỰ ĐỘNG/);
+
+  // 5. Pet Weapons (wbox, trangbi, equip auto, upgrade, battle integration, unequip, sell)
+  u1.coins = 50000;
+  u1.zoo.rong = 2;
+  u1.zoo.sutu = 1;
+  u1.team = ['rong', 'sutu'];
+  assert.match(await send('buy wbox 3'), /Đã mua 3× 🧰 Hòm Trang Bị/);
+  assert.match(await send('open wbox all'), /Đã mở 3× 🧰 Hòm Trang Bị/);
+  assert.match(await send('trangbi'), /KHO TRANG BỊ THÚ/);
+  assert.match(await send('equip auto'), /TỰ ĐỘNG LẮP TRANG BỊ/);
+  assert.match(await send('team'), /\[w\d+\]/);
+  assert.match(await send('equip upgrade w1'), /CƯỜNG HÓA THÀNH CÔNG/);
+  u1.cooldowns.battle = 0;
+  const beforeBatGem = replies.length;
+  await send('b');
+  assert.match(replies[beforeBatGem].text, /Ngọc Chiến Thần C3/);
+  assert.match(await send('unequip rong'), /Đã tháo/);
+  if (u1.weapons.find((w) => w.uid === 'w1' && w.petId)) {
+    assert.match(await send('equip sell w1'), /đang được thú đeo/);
+    assert.match(await send('unequip w1'), /Đã tháo/);
+  }
+  assert.match(await send('equip sell w1'), /Đã bán \[w1\]/);
+
+  // 6. Custom Avatar (photo send, style, emoji, frame, bio, rank card)
+  assert.match(await send('avatar'), /\[PHOTO\] https:\/\/api\.dicebear\.com\/.*\/png/);
+  assert.match(replies[replies.length - 1].caption, /AVATAR CỦA/);
+  assert.match(await send('avatar style pixel Hero'), /\[PHOTO\].*pixel-art\/png\?seed=Hero/);
+  assert.match(replies[replies.length - 1].caption, /Pixel Art/);
+  assert.match(await send('avatar emoji 🐉'), /biểu tượng Avatar thành 🐉/);
+  assert.match(await send('avatar frame lua'), /Hỏa Ngục/);
+  assert.match(await send('avatar bio Chiến thần săn rồng'), /chữ ký hồ sơ/);
+  assert.match(await send('rank card'), /\[PHOTO\]/);
+  assert.match(replies[replies.length - 1].caption, /Chiến thần săn rồng/);
+
+  // 7. Word Chain (Nối Từ — start, passive 2-word answer, hint, top, stop)
+  assert.match(await send('noitu'), /BẮT ĐẦU TRÒ CHƠI NỐI TỪ/);
+  const nextSyl = db.wordChains.c1.nextSyllable;
+  const passiveWordReply = await send(`${nextSyl} mới`);
+  assert.match(passiveWordReply, /Bot nối:|Bot đã BÍ TỪ/);
+  if (db.wordChains.c1 && db.wordChains.c1.active) {
+    assert.match(await send('noitu goiy'), /GỢI Ý|Từ điển của Bot/);
+    assert.match(await send('noitu stop'), /kết thúc ván Nối Từ/);
+  }
+  assert.match(await send('noitu top'), /TOP 10 VUA NỐI TỪ/);
+
+  // 8. Counting 1 -> Infinity (start, bare numbers, math expression, save shield, wrong reset, top, stop)
+  assert.match(await send('dem start'), /ĐẾM TỪ 1 ĐẾN VÔ CỰC/);
+  assert.match(await send('1'), /\*\*1\*\* — chuẩn xác/);
+  assert.match(await send('1+1'), /\*\*2\*\* — chuẩn xác/);
+  assert.match(await send('3'), /\*\*3\*\* — chuẩn xác/);
+  assert.match(await send('dem save'), /Khiên Cứu Chuỗi/);
+  assert.match(await send('99'), /Đã dùng 1 Khiên Cứu Chuỗi/); // saved by shield!
+  assert.strictEqual(db.counting.c1.current, 3);
+  assert.match(await send('99'), /TOANG RỒI/); // now resets to 0
+  assert.strictEqual(db.counting.c1.current, 0);
+  assert.match(await send('dem top'), /TOP 10 CAO THỦ ĐẾM SỐ/);
+  assert.match(await send('dem stop'), /Đã TẮT chế độ tự bắt số/);
+
+  // 9. Upgraded Quests (Daily + Weekly + Reroll + Milestones)
+  assert.match(await send('quest'), /NHIỆM VỤ TUẦN/);
+  assert.match(await send('quest reroll'), /Đã đổi nhiệm vụ|đã hoàn thành hết/);
+  assert.match(await send('quest all'), /THÀNH TỰU DÀI HẠN/);
 
   // Backup file (.bak) verified
   assert.ok(fs.existsSync(DATA_FILE + '.bak'), 'data.json.bak should exist for crash recovery');

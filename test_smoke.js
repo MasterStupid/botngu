@@ -133,11 +133,21 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   u1.coins = 5000;
   assert.match(await send('/shop'), /CỬA HÀNG/);
   assert.match(await send('/buy huntgem 1'), /Đã mua/);
-  assert.match(await send('/use huntgem'), /kích hoạt Ngọc Săn Thú/);
+  assert.match(await send('/use huntgem'), /Ngọc Săn Thú/);
   assert.match(await send('/hunt'), /đi săn/);
   assert.match(await send('/zoo'), /VƯỜN THÚ/);
-  assert.match(await send('/buy lootbox 1'), /Đã mua/);
-  assert.match(await send('/open lootbox'), /Đã mở/);
+  u1.coins = 50000;
+  u1.inv.lootbox = 0;
+  u1.inv.crate = 0;
+  u1.inv.banknote = 0;
+  assert.match(await send('/buy lootbox 15'), /Đã mua 15/);
+  assert.match(await send('open lootbox 5'), /Đã mở 5/);
+  assert.match(await send('lb all'), /Đã mở 10/);
+  assert.match(await send('buy crate 5'), /Đã mua 5/);
+  assert.match(await send('open all'), /Đã mở 5× 📦 Hòm Ngọc/);
+  u1.inv.banknote = 0;
+  assert.match(await send('buy banknote 3'), /Đã mua 3/);
+  assert.match(await send('use banknote all'), /Đã dùng 3× Sổ Tiết Kiệm/);
   assert.match(await send('/sell all force'), /Đã bán/);
 
   // Rank & 3 Top modes

@@ -546,6 +546,18 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   await send('tb mọi người tối nay họp nhé');
   assert.strictEqual(replies.length, beforeSafe, 'normal VN text starting with u/tb must not trigger commands');
 
+  // 11. Special Tier animals (zoo display, team/battle skill, sell protection + sell special)
+  u1.zoo.thanhlong = 2;
+  u1.zoo.bingo = 1;
+  assert.match(await send('z'), /🌟 Đặc biệt.*🐲×2/);
+  assert.match(await send('tm set thanhlong bingo'), /Thanh Long Đế Vương.*Thiên Phạt Tinh Tú/s);
+  u1.cooldowns.battle = 0;
+  const beforeSpBat = replies.length;
+  await send('b');
+  assert.strictEqual(replies.length - beforeSpBat, 2);
+  assert.match(replies[beforeSpBat].text, /Thanh Long Đế Vương/);
+  assert.match(await send('sl special'), /Đã bán 3 thú 🌟 Đặc biệt nhận \+45,000 xu/);
+
   // Backup file (.bak) verified
   assert.ok(fs.existsSync(DATA_FILE + '.bak'), 'data.json.bak should exist for crash recovery');
 

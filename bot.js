@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 
@@ -47,8 +48,16 @@ const GEMINI_URL = (process.env.GEMINI_BASE_URL || 'https://generativelanguage.g
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 
 const API = BOT_TOKEN ? `https://bot-api.zaloplatforms.com/bot${BOT_TOKEN}` : '';
+const PUBLIC_BASE_URL = (() => {
+  try {
+    return new URL(WEBHOOK_URL).origin;
+  } catch {
+    return 'https://bot.masterstupid.com';
+  }
+})();
 const seenIds = new Set();
 const userQueues = new Map(); // Chống double-tap / xử lý đồng thời lệch số dư cùng 1 user
+const mediaCache = new Map(); // Cache tạm ảnh PNG/JPG (<3 phút, tối đa 20 ảnh) cho đường dẫn sạch /media/<id>.png
 
 // Lệnh cho phép gõ KHÔNG CẦN dấu '/' (đã loại các từ tiếng Việt dễ trùng câu chuyện thường như "xin", "vi", "ban", "lam", "dung")
 const BARE_COMMANDS = new Set([
@@ -124,22 +133,188 @@ async function sendMessage(chatId, text) {
   }
 }
 
+function detectRasterImage(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  if (
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
+function downloadBinary(urlStr, timeoutMs = 15000, maxRedirects = 5) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request(
+      u,
+      { method: 'GET', family: 4, agent: false, timeout: timeoutMs, headers: { 'User-Agent': 'ZaloSuperBot/3.1' } },
+      (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && maxRedirects > 0) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          downloadBinary(nextUrl, timeoutMs, maxRedirects - 1).then(resolve, reject);
+          return;
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          reject(new Error(`HTTP ${res.statusCode}`));
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        const MAX_BYTES = 9 * 1024 * 1024;
+        res.on('data', (c) => {
+          total += c.length;
+          if (total > MAX_BYTES) {
+            req.destroy(new Error('Image too large'));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on('end', () => resolve(Buffer.concat(chunks)));
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Download timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function postMultipartPhoto(urlStr, { chatId, caption, buffer, mime, ext }, timeoutMs = 25000) {
+  return new Promise((resolve, reject) => {
+    const boundary = `----ZaloBotForm${crypto.randomBytes(12).toString('hex')}`;
+    const parts = [];
+    const addField = (name, value) => {
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, 'utf8'));
+    };
+    addField('chat_id', String(chatId));
+    if (caption) addField('caption', String(caption).slice(0, 1900));
+    parts.push(Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="image.${ext}"\r\nContent-Type: ${mime}\r\n\r\n`,
+      'utf8'
+    ));
+    parts.push(buffer);
+    parts.push(Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'));
+    const body = Buffer.concat(parts);
+
+    const u = new URL(urlStr);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request(
+      u,
+      {
+        method: 'POST',
+        family: 4,
+        agent: false,
+        timeout: timeoutMs,
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': body.length,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          let data = null;
+          try { data = raw ? JSON.parse(raw) : null; } catch {}
+          resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, data, raw });
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Upload timeout')));
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+function cacheTempMedia(buffer, mime, ext) {
+  const now = Date.now();
+  for (const [k, item] of mediaCache.entries()) {
+    if (item.expiresAt <= now) mediaCache.delete(k);
+  }
+  while (mediaCache.size >= 20) {
+    mediaCache.delete(mediaCache.keys().next().value);
+  }
+  const filename = `${crypto.randomBytes(10).toString('hex')}.${ext}`;
+  mediaCache.set(filename, { buffer, mime, expiresAt: now + 3 * 60 * 1000 });
+  return `${PUBLIC_BASE_URL}/media/${filename}`;
+}
+
 async function sendPhoto(chatId, photoUrl, caption = '') {
   if (!API) return;
+  const cleanCaption = String(caption || '').trim().slice(0, 1900);
+
+  // 1. Tải trực tiếp ảnh về server AWS và kiểm tra định dạng PNG/JPEG/WebP chuẩn Zalo
+  let imgBuf = null;
+  let imgInfo = null;
+  try {
+    imgBuf = await downloadBinary(photoUrl, 15000);
+    imgInfo = detectRasterImage(imgBuf);
+  } catch (err) {
+    console.error('downloadBinary loi:', err.message);
+  }
+
+  // 2. Cách ưu tiên #1: Upload trực tiếp file nhị phân (multipart/form-data) — không phụ thuộc URL ngoài hay query string
+  if (imgBuf && imgInfo) {
+    try {
+      const res = await postMultipartPhoto(`${API}/sendPhoto`, {
+        chatId,
+        caption: cleanCaption,
+        buffer: imgBuf,
+        mime: imgInfo.mime,
+        ext: imgInfo.ext,
+      });
+      if (res.ok && res.data?.ok !== false) return;
+      console.error('sendPhoto multipart loi:', res.status, res.raw);
+    } catch (err) {
+      console.error('sendPhoto multipart loi mang:', err.message);
+    }
+
+    // 3. Cách dự phòng #2: Dùng URL HTTPS đuôi .png/.jpg sạch lưu tạm ngay trên bot.masterstupid.com/media/<id>.png
+    try {
+      const hostedUrl = cacheTempMedia(imgBuf, imgInfo.mime, imgInfo.ext);
+      const res = await httpReq(
+        'POST',
+        `${API}/sendPhoto`,
+        { chat_id: String(chatId), photo: hostedUrl, ...(cleanCaption ? { caption: cleanCaption } : {}) },
+        {},
+        20000
+      );
+      if (res.ok && res.data?.ok !== false) return;
+      console.error('sendPhoto hostedUrl loi:', res.status, res.raw);
+    } catch (err) {
+      console.error('sendPhoto hostedUrl loi mang:', err.message);
+    }
+  }
+
+  // 4. Cách dự phòng #3: Thử gửi trực tiếp URL gốc (cho các định dạng ngoài hoặc URL công khai có sẵn đuôi ảnh)
   try {
     const res = await httpReq(
       'POST',
       `${API}/sendPhoto`,
-      { chat_id: String(chatId), photo: photoUrl, ...(caption ? { caption } : {}) },
+      { chat_id: String(chatId), photo: photoUrl, ...(cleanCaption ? { caption: cleanCaption } : {}) },
       {},
       20000
     );
     if (res.ok && res.data?.ok !== false) return;
-    console.error('sendPhoto loi:', res.status, res.raw);
+    console.error('sendPhoto rawUrl loi:', res.status, res.raw);
   } catch (err) {
-    console.error('sendPhoto loi mang:', err.message);
+    console.error('sendPhoto rawUrl loi mang:', err.message);
   }
-  await sendMessage(chatId, `${caption ? caption + '\n' : ''}${photoUrl}`);
+
+  // 5. Cuối cùng mới rơi về gửi text kèm link
+  await sendMessage(chatId, `${cleanCaption ? cleanCaption + '\n' : ''}${photoUrl}`);
 }
 
 const defaultCtx = {
@@ -391,6 +566,23 @@ function startServer() {
         reminders: db.reminders.length,
         uptimeSec: Math.round(process.uptime()),
       }));
+      return;
+    }
+    if (req.method === 'GET' && req.url && req.url.startsWith('/media/')) {
+      const filename = req.url.slice('/media/'.length).split('?')[0];
+      const item = mediaCache.get(filename);
+      if (!item || item.expiresAt <= Date.now()) {
+        mediaCache.delete(filename);
+        res.writeHead(404);
+        res.end('Not Found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': item.mime,
+        'Content-Length': item.buffer.length,
+        'Cache-Control': 'public, max-age=180',
+      });
+      res.end(item.buffer);
       return;
     }
     if (req.method === 'POST' && req.url === '/webhook') {

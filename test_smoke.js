@@ -223,8 +223,10 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(await send('/thongke'), /Tổng thu: \+500,000đ/);
   assert.match(await send('/xoachi 1'), /Đã xóa giao dịch/);
   assert.match(await send('/setbank MB 0123456789 NGUYEN VAN A'), /Đã lưu tài khoản VietQR/);
-  assert.match(await send('/vietqr 150k Tiền trà sữa'), /\[PHOTO\].*img\.vietqr\.io\/image\/MB-0123456789/);
+  assert.match(await send('/vietqr 150k Tiền trà sữa'), /\[PHOTO\].*qr\.sepay\.vn\/img\?acc=0123456789&bank=MB&amount=150000/);
   assert.match(await send('/chia 480k 4 Tiền lẩu'), /\[PHOTO\].*amount=120000/);
+  assert.match(await send('/setbank CAKE 0987654321 NGUYEN VAN A'), /Đã lưu tài khoản VietQR/);
+  assert.match(await send('/vietqr 50k Cafe'), /\[PHOTO\].*api\.qrserver\.com.*format=png/);
 
   // Social / Roleplay tests
   assert.match(await send('/menu social'), /HÀNH ĐỘNG TƯƠNG TÁC/);

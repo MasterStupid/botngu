@@ -100,9 +100,14 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   const cfSwap = await send('/cf s 50');
   assert.match(cfSwap, /đặt 50 xu vào mặt Sấp \(Tails\)/);
 
-  // Slot, Dice, Tài Xỉu, RPS, 8ball, Pick
+  // Slot (2 messages: spinning -> 2s -> result), Dice, Tài Xỉu, RPS, 8ball, Pick
   u1.coins = 1000;
-  assert.match(await send('/slot 50'), /MÁY QUAY HŨ/);
+  const beforeSlotCount = replies.length;
+  const slotOut = await send('/slot 50');
+  assert.strictEqual(replies.length - beforeSlotCount, 2, 'slot must send 2 separate messages');
+  assert.match(replies[beforeSlotCount].text, /quay hũ.*đặt 50 xu/);
+  assert.match(replies[beforeSlotCount + 1].text, /KẾT QUẢ QUAY HŨ/);
+  assert.match(slotOut, /KẾT QUẢ QUAY HŨ/);
   assert.match(await send('/tx 50 tai'), /TÀI XỈU/);
   assert.match(await send('/dice 50 6'), /đoán số/);
   assert.match(await send('/rps bua 50'), /Búa/);

@@ -502,6 +502,50 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(await send('quest reroll'), /Đã đổi nhiệm vụ|đã hoàn thành hết/);
   assert.match(await send('quest all'), /THÀNH TỰU DÀI HẠN/);
 
+  // 10. Short Aliases / Abbreviations (lb, cr, gc, wb, wc, op, u, i, c, q, gm, fs, eq, tb, ueq, sl, pr, lk, hb, tm, av, rk, cnt, tat)
+  u1.coins = 500000;
+  u1.inv.lootbox = 0;
+  u1.inv.crate = 0;
+  u1.inv.wbox = 0;
+  u1.inv.banknote = 0;
+  u1.inv.lucky = 0;
+  assert.match(await send('tat'), /BẢNG VIẾT TẮT NHANH/);
+  assert.match(await send('sh'), /CỬA HÀNG/);
+  assert.match(await send('i'), /KHO ĐỒ/);
+  assert.match(await send('c'), /TÀI SẢN CỦA/);
+  assert.match(await send('q'), /NHIỆM VỤ HÔM NAY/);
+  assert.match(await send('q tt'), /THÀNH TỰU DÀI HẠN/);
+  assert.match(await send('buy lb 3'), /Đã mua 3× 🎁 Hòm Quà/);
+  assert.match(await send('lb all'), /Đã mở 3× 🎁 Hòm Quà/);
+  assert.match(await send('buy cr 3'), /Đã mua 3× 📦 Hòm Ngọc/);
+  assert.match(await send('cr all'), /Đã mở 3× 📦 Hòm Ngọc/);
+  assert.match(await send('buy gc 2'), /Đã mua 2× 📦 Hòm Ngọc/);
+  assert.match(await send('gc all'), /Đã mở 2× 📦 Hòm Ngọc/);
+  assert.match(await send('buy wc 2'), /Đã mua 2× 🧰 Hòm Trang Bị/);
+  assert.match(await send('wc all'), /Đã mở 2× 🧰 Hòm Trang Bị/);
+  assert.match(await send('buy wb 2'), /Đã mua 2× 🧰 Hòm Trang Bị/);
+  assert.match(await send('wb all'), /Đã mở 2× 🧰 Hòm Trang Bị/);
+  assert.match(await send('buy bn 2'), /Đã mua 2× 🏦 Sổ Tiết Kiệm/);
+  assert.match(await send('u bn all'), /Đã dùng \d+× Sổ Tiết Kiệm/);
+  assert.match(await send('buy lk 2'), /Đã mua 2× 🍀 Cỏ 4 Lá/);
+  assert.match(await send('u lk all'), /Đã dùng \d+× Cỏ 4 Lá/);
+  assert.match(await send('gm'), /BẢNG NGỌC/);
+  assert.match(await send('fs'), /GHÉP NGỌC LÊN CẤP/);
+  assert.match(await send('tb'), /KHO TRANG BỊ THÚ/);
+  assert.match(await send('eq a'), /TỰ ĐỘNG LẮP TRANG BỊ/);
+  assert.match(await send('tm a'), /ĐỘI HÌNH CHIẾN ĐẤU/);
+  assert.match(await send('lk'), /TỈ LỆ MAY MẮN/);
+  assert.match(await send('hb'), /MÁY SĂN THÚ TỰ ĐỘNG/);
+  assert.match(await send('rk'), /HỒ SƠ/);
+  assert.match(await send('av e 🦊'), /biểu tượng Avatar thành 🦊/);
+  assert.match(await send('cnt 1'), /\*\*1\*\* — chuẩn xác/);
+  assert.match(await send('cnt off'), /Đã TẮT chế độ tự bắt số/);
+  // Safety check: normal Vietnamese starting with 'u' or 'tb' must NOT misfire!
+  const beforeSafe = replies.length;
+  await send('u ơi hôm nay đi ăn gì');
+  await send('tb mọi người tối nay họp nhé');
+  assert.strictEqual(replies.length, beforeSafe, 'normal VN text starting with u/tb must not trigger commands');
+
   // Backup file (.bak) verified
   assert.ok(fs.existsSync(DATA_FILE + '.bak'), 'data.json.bak should exist for crash recovery');
 

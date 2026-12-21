@@ -67,26 +67,27 @@ const mediaCache = new Map(); // Cache tạm ảnh PNG/JPG (<3 phút, tối đa 
 
 // Lệnh cho phép gõ KHÔNG CẦN dấu '/' (đã loại các từ tiếng Việt dễ trùng câu chuyện thường như "xin", "vi", "ban", "lam", "dung")
 const BARE_COMMANDS = new Set([
-  'start', 'help', 'menu', 'tim', 'search', 'ping', 'myid', 'id',
-  'daily', 'd', 'cd', 'ready', 'hoichieu', 'cooldown', 'quest', 'quests', 'nv', 'setname', 'doiten',
-  'cash', 'bal', 'money', 'b', 'dep', 'deposit', 'with', 'withdraw', 'give', 'pay', 'chuyen', 'transfer',
+  'start', 'help', 'menu', 'tat', 'alias', 'shortcuts', 'tim', 'search', 'ping', 'myid', 'id',
+  'daily', 'd', 'cd', 'ready', 'hoichieu', 'cooldown', 'quest', 'quests', 'nv', 'q', 'setname', 'doiten',
+  'cash', 'bal', 'money', 'c', 'b', 'dep', 'deposit', 'with', 'withdraw', 'give', 'pay', 'chuyen', 'transfer', 'gv',
   'work', 'w', 'beg', 'crime', 'rob', 'trom',
   'cf', 'coinflip', 'slot', 's', 'bj', 'blackjack', 'hit', 'stand', 'dan', 'double', 'x2',
   'dice', 'tx', 'rps', 'ott', '8ball', 'pick', 'choose',
-  'hunt', 'h', 'zoo', 'z', 'sell', 'shop', 'cuahang', 'buy', 'inv', 'bag', 'use', 'open', 'lb',
-  'gems', 'gem', 'ngoc', 'fuse', 'ghep', 'upgrade',
-  'equip', 'trangbi', 'weapon', 'wp', 'weapons', 'unequip', 'thao',
-  'pray', 'caunguyen', 'curse', 'nguyenrua', 'luck',
-  'autohunt', 'ah', 'huntbot',
-  'noitu', 'nt', 'dem', 'count', 'counting',
-  'avatar', 'avt', 'setavatar',
-  'battle', 'bat', 'pvp', 'danh', 'team', 'doi', 'nhan', 'huykeo', 'acceptbattle', 'rejectbattle',
+  'hunt', 'h', 'zoo', 'z', 'sell', 'sl', 'shop', 'cuahang', 'sh', 'buy', 'inv', 'bag', 'i', 'use', 'u',
+  'open', 'op', 'lb', 'cr', 'gc', 'wb', 'wc',
+  'gems', 'gem', 'ngoc', 'gm', 'fuse', 'ghep', 'upgrade', 'fs', 'fg',
+  'equip', 'trangbi', 'weapon', 'wp', 'weapons', 'eq', 'tb', 'unequip', 'thao', 'ueq',
+  'pray', 'caunguyen', 'pr', 'curse', 'nguyenrua', 'cs', 'luck', 'lk',
+  'autohunt', 'ah', 'huntbot', 'hb',
+  'noitu', 'nt', 'dem', 'count', 'counting', 'cnt',
+  'avatar', 'avt', 'av', 'setavatar',
+  'battle', 'bt', 'bat', 'pvp', 'danh', 'team', 'doi', 'tm', 'nhan', 'huykeo', 'acceptbattle', 'rejectbattle',
   'chi', 'thu', 'thongke', 'sothuchi', 'tk', 'xoachi', 'delchi', 'setbank', 'vietqr', 'qrpay', 'chia', 'split',
   'hug', 'pat', 'slap', 'bonk', 'poke', 'kiss', 'cry', 'dance', 'smile', 'blush',
   'ship', 'ghepdoi', 'marry', 'cauhon', 'accept', 'reject', 'divorce', 'lyhon', 'roast', 'cakhia', 'khen',
   'tygia', 'fx', 'rate', 'crypto', 'coin', 'wiki', 'tin', 'news', 'posts', 'blog', 'post', 'draft',
   'nhac', 'remind', 'note', 'todo', 'poll', 'vote', 'calc', 'weather', 'qr',
-  'cat', 'dog', 'meme', 'ai', 'aichat', 'dich', 'tomtat', 'rank', 'profile', 'me', 'top', 'leaderboard',
+  'cat', 'dog', 'meme', 'ai', 'aichat', 'dich', 'tomtat', 'rank', 'profile', 'me', 'rk', 'pf', 'top', 'leaderboard',
   'vps', 'sys', 'restart', 'stop', 'logs', 'deploy', 'backup', 'monitor',
 ]);
 
@@ -422,19 +423,36 @@ function parseCommand(text, user, chatId = '') {
   const firstWord = (sp === -1 ? trimmed : trimmed.slice(0, sp)).toLowerCase();
   const arg = sp === -1 ? '' : trimmed.slice(sp + 1).trim();
   if (BARE_COMMANDS.has(firstWord)) {
-    // Phím tắt 1 chữ ('h', 'z', 's', 'd', 'w'): chỉ khớp khi đứng 1 mình hoặc theo sau là số/all/half
-    if (firstWord.length === 1 && firstWord !== 'b' && arg && !/^(all|max|half|het|nua|\d)/i.test(arg)) {
-      return null;
-    }
-    if (firstWord === 'b' && arg && arg.split(/\s+/).length > 4) {
-      return null;
-    }
-    // Chống nhận nhầm câu tiếng Việt bình thường ("chi ơi...", "nhac hay quá", "tin tôi đi")
     const firstArg = arg.split(/\s+/)[0] || '';
+    const firstArgLow = firstArg.toLowerCase();
+
+    // Bảo vệ các phím tắt 1 chữ khỏi nhận nhầm câu tiếng Việt bình thường
+    if (firstWord === 'u') {
+      // 'u' (use) chỉ khớp khi theo sau là mã ngọc / vật phẩm hợp lệ (vd: "u ngoc", "u hg3", "u bn all", "u lk 2")
+      const validUseHead =
+        /^(gem|gems|ngoc|auto|g|lucky|lk|co|banknote|bn|so|padlock|pl|khoa|huntgem|luckgem|battlegem|lootbox|lb|crate|cr|gc|wbox|wb|wc|[hlb]g[1-7]?)$/i;
+      if (!firstArgLow || !validUseHead.test(firstArgLow)) return null;
+    } else if (firstWord === 'q') {
+      // 'q' (quest) chỉ khớp khi đứng 1 mình hoặc theo sau là rr/reroll/doi/all/a/tt/thanhtuu
+      if (arg && !['rr', 'reroll', 'doi', 'roll', 'all', 'a', 'tt', 'thanhtuu', 'milestone'].includes(firstArgLow)) return null;
+    } else if (firstWord === 'i' || firstWord === 'c') {
+      // 'i' (inv) và 'c' (cash) chỉ khớp khi đứng 1 mình
+      if (arg) return null;
+    } else if (firstWord === 'b') {
+      if (arg && arg.split(/\s+/).length > 4) return null;
+    } else if (firstWord.length === 1 && arg && !/^(all|max|half|het|nua|\d)/i.test(arg)) {
+      // 'h', 'z', 's', 'd', 'w': đứng 1 mình hoặc theo sau là số/all/half
+      return null;
+    }
+
+    // Chống nhận nhầm câu tiếng Việt bình thường ("chi ơi...", "nhac hay quá", "tin tôi đi", "tb mọi người...")
+    if (firstWord === 'tb' && arg && !/^(auto|a|up|upgrade|nangcap|sell|sl|ban|w\d+)$/i.test(firstArgLow)) {
+      return null;
+    }
     if ((firstWord === 'chi' || firstWord === 'thu') && (!firstArg || !/^\d/.test(firstArg))) {
       return null;
     }
-    if (firstWord === 'nhac' && arg && !['list', 'del'].includes(firstArg.toLowerCase()) && !parseReminderTime(firstArg)) {
+    if (firstWord === 'nhac' && arg && !['list', 'del'].includes(firstArgLow) && !parseReminderTime(firstArg)) {
       return null;
     }
     if (firstWord === 'tin' && arg && !['moi', 'congnghe', 'kinhdoanh', 'thegioi', 'thethao', 'giaoduc'].includes(arg.toLowerCase())) {

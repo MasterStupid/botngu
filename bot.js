@@ -486,7 +486,7 @@ async function processEvent(ev, ctx) {
 
   try {
     // Route command across all modules
-    const ecoReply = handleEconomy(cmd, arg, user);
+    const ecoReply = handleEconomy(cmd, arg, user, chatId);
     if (ecoReply !== null) {
       await ctx.sendMessage(chatId, ecoReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
       return;

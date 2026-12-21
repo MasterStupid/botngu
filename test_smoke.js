@@ -270,6 +270,16 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(await send('aichat on'), /Đã BẬT chế độ Chat AI tự do/);
   assert.match(await send('aichat off'), /Đã TẮT chế độ Chat AI tự do/);
 
+  // Admin economy command: money give @p 1b, money set, money take, money give @a, and non-admin block
+  assert.match(await send('money give @p 1b', 'u2', 'Bob', 'c2'), /chỉ dành cho chủ bot/);
+  assert.match(await send('money give @p 1b'), /1,000,000,000 xu/);
+  assert.ok(u1.coins >= 1e9, 'u1 should have >= 1b coins');
+  assert.match(await send('money set @p 500k'), /đặt ví thành 500,000 xu/);
+  assert.strictEqual(u1.coins, 500000);
+  assert.match(await send('money take @p 100k'), /trừ 100,000 xu/);
+  assert.strictEqual(u1.coins, 400000);
+  assert.match(await send('money give @a 10k'), /toàn bộ/);
+
   // Group @mention WITHOUT slash prefix
   const beforeGrpBare = replies.length;
   await handleEvent({

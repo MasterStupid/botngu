@@ -49,6 +49,7 @@ const mockCtx = {
   geminiKey: '',
   geminiUrl: '',
   geminiModel: '',
+  delayOverrideMs: 0,
 };
 
 let seq = 1;
@@ -83,11 +84,15 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(await send('/with all'), /Đã rút 500 xu/);
   assert.strictEqual(u1.coins, 1000);
 
-  // OwO /cf all (auto Heads + all-in!)
+  // OwO /cf all (auto Heads + all-in! Sends 2 messages: bet info, then 2s delay -> result)
   u1.coins = 500;
+  const beforeCfCount = replies.length;
   const cfAll = await send('/cf all');
+  assert.strictEqual(replies.length - beforeCfCount, 2, 'cf must send 2 separate messages');
+  assert.match(replies[beforeCfCount].text, /ALL-IN.*đặt 500 xu vào mặt Ngửa \(Heads\)/);
+  assert.match(replies[beforeCfCount].text, /xoay tít/);
+  assert.match(replies[beforeCfCount + 1].text, /Kết quả: rơi ra mặt/);
   assert.match(cfAll, /ALL-IN/);
-  assert.match(cfAll, /đặt 500 xu vào mặt Ngửa \(Heads\)/);
   assert.ok(u1.coins === 0 || u1.coins === 1000, 'cf all must win 1000 or lose to 0');
 
   // OwO /cf swapped args (/cf s 50)

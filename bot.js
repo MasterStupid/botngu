@@ -494,7 +494,17 @@ async function processEvent(ev, ctx) {
 
     const gameReply = handleGames(cmd, arg, user);
     if (gameReply !== null) {
-      await ctx.sendMessage(chatId, gameReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      if (typeof gameReply === 'object' && gameReply.first && gameReply.second) {
+        await ctx.sendMessage(chatId, gameReply.first);
+        const waitMs = typeof ctx.delayOverrideMs === 'number' ? ctx.delayOverrideMs : (gameReply.delayMs || 2000);
+        if (waitMs > 0) {
+          await ctx.sendTyping(chatId);
+          await new Promise((r) => setTimeout(r, waitMs));
+        }
+        await ctx.sendMessage(chatId, gameReply.second + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      } else {
+        await ctx.sendMessage(chatId, gameReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      }
       return;
     }
 

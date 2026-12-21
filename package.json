@@ -1,0 +1,14 @@
+{
+  "name": "zalo-superbot",
+  "version": "3.1.0",
+  "description": "Zalo Super Bot (OwO, Economy, Hunt/Zoo, Casino, Finance/VietQR, Social, Live Lookup, Blog, Gemini AI & AWS VPS Ops)",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js",
+    "test": "node test_smoke.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

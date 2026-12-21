@@ -153,6 +153,44 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   u1.inv.banknote = 0;
   assert.match(await send('buy banknote 3'), /Đã mua 3/);
   assert.match(await send('use banknote all'), /Đã dùng 3× Sổ Tiết Kiệm/);
+
+  // Battle & Team (PvE 2-step, team set/auto, PvP friendly & wager, top battle)
+  u1.zoo.rong = 2;
+  u1.zoo.sutu = 1;
+  u2.zoo.meo = 2;
+  u2.zoo.ho = 1;
+  assert.match(await send('team auto'), /ĐỘI HÌNH CHIẾN ĐẤU/);
+  assert.match(await send('team set rong sutu'), /Rồng Lửa/);
+  const beforeBat = replies.length;
+  await send('b');
+  assert.strictEqual(replies.length - beforeBat, 2, 'battle PvE must send 2 messages');
+  assert.match(replies[beforeBat].text, /chạm trán/);
+  assert.match(replies[beforeBat + 1].text, /CHIẾN THẮNG|THẤT BẠI/);
+  const beforePvp = replies.length;
+  await send('battle Bob');
+  assert.strictEqual(replies.length - beforePvp, 2, 'friendly PvP must send 2 messages');
+  assert.match(replies[beforePvp].text, /ĐẠI CHIẾN PVP/);
+  u1.coins = 50000;
+  u2.coins = 50000;
+  u1.xp = 0;
+  u2.xp = 0;
+  u1.cooldowns.xp = Date.now();
+  u2.cooldowns.xp = Date.now();
+  assert.match(await send('battle Bob 10k'), /THÁCH ĐẤU PVP.*10,000 xu/s);
+  const beforeWager = replies.length;
+  await send('nhan', 'u2', 'Bob');
+  assert.strictEqual(replies.length - beforeWager, 2, 'accepted wager PvP must send 2 messages');
+  const wagerResultText = replies[beforeWager + 1].text;
+  assert.match(wagerResultText, /KẾT QUẢ PVP/);
+  assert.match(wagerResultText, /thắng \+10,000 xu.*-10,000 xu/);
+  const aliceWonWager = wagerResultText.includes('Alice CHIẾN THẮNG');
+  if (aliceWonWager) {
+    assert.ok(u1.coins >= 60000 && u2.coins === 40000, `expected Alice>=60000 Bob=40000, got ${u1.coins}/${u2.coins}`);
+  } else {
+    assert.ok(u2.coins === 60000 && u1.coins >= 40000 && u1.coins <= 41000, `expected Bob=60000 Alice~40000, got ${u1.coins}/${u2.coins}`);
+  }
+  assert.match(await send('top battle'), /TOP 10 CHIẾN THẦN/);
+
   assert.match(await send('/sell all force'), /Đã bán/);
 
   // Rank & 3 Top modes

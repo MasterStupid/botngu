@@ -33,6 +33,7 @@ const {
 const { handleEconomy } = require('./lib/economy');
 const { handleGames } = require('./lib/games');
 const { handleHuntAndShop } = require('./lib/hunt');
+const { handleBattle } = require('./lib/battle');
 const { handleUtilsAndAi, callGemini, COMMAND_INDEX } = require('./lib/utils_ai');
 const { handleVpsOps, startWatchdog } = require('./lib/vps_ops');
 const { handleFinance } = require('./lib/finance');
@@ -68,6 +69,7 @@ const BARE_COMMANDS = new Set([
   'cf', 'coinflip', 'slot', 's', 'bj', 'blackjack', 'hit', 'stand', 'dan', 'double', 'x2',
   'dice', 'tx', 'rps', 'ott', '8ball', 'pick', 'choose',
   'hunt', 'h', 'zoo', 'z', 'sell', 'shop', 'cuahang', 'buy', 'inv', 'bag', 'use', 'open', 'lb',
+  'battle', 'bat', 'pvp', 'danh', 'team', 'doi', 'nhan', 'huykeo', 'acceptbattle', 'rejectbattle',
   'chi', 'thu', 'thongke', 'sothuchi', 'tk', 'xoachi', 'delchi', 'setbank', 'vietqr', 'qrpay', 'chia', 'split',
   'hug', 'pat', 'slap', 'bonk', 'poke', 'kiss', 'cry', 'dance', 'smile', 'blush',
   'ship', 'ghepdoi', 'marry', 'cauhon', 'accept', 'reject', 'divorce', 'lyhon', 'roast', 'cakhia', 'khen',
@@ -374,10 +376,14 @@ function parseCommand(text, user) {
     if (['d', 'x2', 'double'].includes(bare)) return { cmd: '/double', arg: '', explicit: false };
   }
 
-  // 2. Lối tắt theo ngữ cảnh cầu hôn (/marry)
+  // 2. Lối tắt theo ngữ cảnh cầu hôn (/marry) hoặc thách đấu PvP (/battle)
   if (db.proposals && db.proposals[user.id]) {
     if (['dong y', 'đồng ý', 'ok', 'yes', 'accept'].includes(low)) return { cmd: '/accept', arg: '', explicit: false };
     if (['tu choi', 'từ chối', 'no', 'reject'].includes(low)) return { cmd: '/reject', arg: '', explicit: false };
+  }
+  if (db.pvpChallenges && db.pvpChallenges[user.id]) {
+    if (['nhan', 'nhận', 'dong y', 'đồng ý', 'ok', 'yes', 'accept'].includes(low)) return { cmd: '/acceptbattle', arg: '', explicit: false };
+    if (['huykeo', 'tu choi', 'từ chối', 'no', 'reject'].includes(low)) return { cmd: '/rejectbattle', arg: '', explicit: false };
   }
 
   // 3. Lệnh có prefix tường minh: /, !, .
@@ -393,8 +399,11 @@ function parseCommand(text, user) {
   const firstWord = (sp === -1 ? trimmed : trimmed.slice(0, sp)).toLowerCase();
   const arg = sp === -1 ? '' : trimmed.slice(sp + 1).trim();
   if (BARE_COMMANDS.has(firstWord)) {
-    // Phím tắt 1 chữ ('h', 'z', 's', 'b', 'd', 'w'): chỉ khớp khi đứng 1 mình hoặc theo sau là số/all/half
-    if (firstWord.length === 1 && arg && !/^(all|max|half|het|nua|\d)/i.test(arg)) {
+    // Phím tắt 1 chữ ('h', 'z', 's', 'd', 'w'): chỉ khớp khi đứng 1 mình hoặc theo sau là số/all/half
+    if (firstWord.length === 1 && firstWord !== 'b' && arg && !/^(all|max|half|het|nua|\d)/i.test(arg)) {
+      return null;
+    }
+    if (firstWord === 'b' && arg && arg.split(/\s+/).length > 4) {
       return null;
     }
     // Chống nhận nhầm câu tiếng Việt bình thường ("chi ơi...", "nhac hay quá", "tin tôi đi")
@@ -516,6 +525,22 @@ async function processEvent(ev, ctx) {
         await ctx.sendMessage(chatId, gameReply.second + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
       } else {
         await ctx.sendMessage(chatId, gameReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      }
+      return;
+    }
+
+    const battleReply = handleBattle(cmd, arg, user, { mentionedUser });
+    if (battleReply !== null) {
+      if (typeof battleReply === 'object' && battleReply.first && battleReply.second) {
+        await ctx.sendMessage(chatId, battleReply.first);
+        const waitMs = typeof ctx.delayOverrideMs === 'number' ? ctx.delayOverrideMs : (battleReply.delayMs || 2000);
+        if (waitMs > 0) {
+          await ctx.sendTyping(chatId);
+          await new Promise((r) => setTimeout(r, waitMs));
+        }
+        await ctx.sendMessage(chatId, battleReply.second + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
+      } else {
+        await ctx.sendMessage(chatId, battleReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
       }
       return;
     }

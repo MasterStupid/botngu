@@ -63,7 +63,7 @@ const mediaCache = new Map(); // Cache tạm ảnh PNG/JPG (<3 phút, tối đa 
 const BARE_COMMANDS = new Set([
   'start', 'help', 'menu', 'tim', 'search', 'ping', 'myid', 'id',
   'daily', 'd', 'cd', 'ready', 'hoichieu', 'cooldown', 'quest', 'quests', 'nv', 'setname', 'doiten',
-  'cash', 'bal', 'money', 'b', 'dep', 'deposit', 'with', 'withdraw', 'give', 'pay', 'chuyen',
+  'cash', 'bal', 'money', 'b', 'dep', 'deposit', 'with', 'withdraw', 'give', 'pay', 'chuyen', 'transfer',
   'work', 'w', 'beg', 'crime', 'rob', 'trom',
   'cf', 'coinflip', 'slot', 's', 'bj', 'blackjack', 'hit', 'stand', 'dan', 'double', 'x2',
   'dice', 'tx', 'rps', 'ott', '8ball', 'pick', 'choose',
@@ -484,9 +484,21 @@ async function processEvent(ev, ctx) {
 
   const { cmd, arg, explicit } = parsed;
 
+  // Lấy người chơi được @mention trong nhóm (bỏ qua @TênBot ở đầu offset 0)
+  let mentionedUser = null;
+  if (Array.isArray(msg?.entities)) {
+    const m = msg.entities.find((e) => e && e.type === 'mention' && e.offset > 0 && e.user && e.user.id);
+    if (m) {
+      mentionedUser = {
+        id: String(m.user.id),
+        name: m.user.display_name || m.user.name || '',
+      };
+    }
+  }
+
   try {
     // Route command across all modules
-    const ecoReply = handleEconomy(cmd, arg, user, chatId);
+    const ecoReply = handleEconomy(cmd, arg, user, chatId, { mentionedUser });
     if (ecoReply !== null) {
       await ctx.sendMessage(chatId, ecoReply + (passiveLvUp ? `\n\n${passiveLvUp}` : ''));
       return;

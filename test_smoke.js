@@ -295,6 +295,32 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.strictEqual(u1.coins, 400000);
   assert.match(await send('money give @a 10k'), /toàn bộ/);
 
+  // Player-to-player give money (normal, reversed, accent-free, self-block, group @mention)
+  u1.coins = 500000;
+  const bobBefore = u2.coins;
+  assert.match(await send('give money Bob 100k'), /CHUYỂN XU THÀNH CÔNG.*100,000 xu/s);
+  assert.strictEqual(u1.coins, 400000);
+  assert.strictEqual(u2.coins, bobBefore + 100000);
+  assert.match(await send('give 50k @Bob'), /50,000 xu/);
+  assert.match(await send('give money Minh Khoi 10k'), /Minh Khôi.*10,000 xu/);
+  assert.match(await send('give money Alice 10k'), /không thể tự chuyển/);
+  const beforeGrpGive = replies.length;
+  await handleEvent({
+    event_name: 'message.text.received',
+    message: {
+      message_id: 'grp_give1',
+      text: '@Bot give money @NewFriend 25k',
+      chat: { id: 'zgr-test123', chat_type: 'GROUP' },
+      from: { id: 'u1', display_name: 'Alice' },
+      entities: [
+        { type: 'mention', offset: 0, length: 4 },
+        { type: 'mention', offset: 16, length: 10, user: { id: 'u_friend', display_name: 'NewFriend' } },
+      ],
+    },
+  }, mockCtx);
+  assert.match(replies.slice(beforeGrpGive).map((r) => r.text).join('\n'), /NewFriend: 25,000 xu/);
+  assert.strictEqual(getUser('u_friend').coins, 25200); // 200 starter + 25k received
+
   // Group @mention WITHOUT slash prefix
   const beforeGrpBare = replies.length;
   await handleEvent({

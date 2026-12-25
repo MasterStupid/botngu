@@ -558,6 +558,30 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   assert.match(replies[beforeSpBat].text, /Thanh Long Đế Vương/);
   assert.match(await send('sl special'), /Đã bán 3 thú 🌟 Đặc biệt nhận \+45,000 xu/);
 
+  // 12. Watchdog must NOT auto-restart manually stopped services!
+  const { runMonitorCheck, isServicePaused, setServicePaused } = require('./lib/vps_ops');
+  const pauseTmp = path.join(__dirname, '.test-paused.json');
+  process.env.VPS_PAUSE_FILE = pauseTmp;
+  if (fs.existsSync(pauseTmp)) fs.unlinkSync(pauseTmp);
+  assert.match(await send('monitor pause hocvu'), /tạm dừng Watchdog.*HocVu AI/);
+  assert.strictEqual(isServicePaused('hocvu'), true);
+  const watchdogAlerts = [];
+  const failingCtx = {
+    httpReq: async (_m, url) => (url.includes(':8000') ? { ok: false, status: 502 } : { ok: true, status: 200 }),
+    sendMessage: async (_id, text) => watchdogAlerts.push(text),
+  };
+  await runMonitorCheck(failingCtx, { manual: false });
+  await runMonitorCheck(failingCtx, { manual: false });
+  await runMonitorCheck(failingCtx, { manual: false });
+  assert.strictEqual(watchdogAlerts.length, 0, 'paused service must never trigger watchdog alert or auto-restart');
+  const manualRes = await runMonitorCheck(failingCtx, { manual: true, notifyChatId: 'c1' });
+  assert.match(manualRes, /Đang tắt chủ động.*HocVu AI/);
+  assert.match(await send('monitor resume hocvu'), /bật lại Watchdog.*HocVu AI/);
+  assert.strictEqual(isServicePaused('hocvu'), false);
+  setServicePaused('hocvu', false);
+  if (fs.existsSync(pauseTmp)) fs.unlinkSync(pauseTmp);
+  delete process.env.VPS_PAUSE_FILE;
+
   // Backup file (.bak) verified
   assert.ok(fs.existsSync(DATA_FILE + '.bak'), 'data.json.bak should exist for crash recovery');
 

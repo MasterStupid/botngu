@@ -58,6 +58,8 @@ ${COMMITS}
 • Trạng thái: ${RESTART_NOTE} · ⏱️ ${ELAPSED}s"
 
 echo "$REPORT"
-if [ -x "$HOME/notify-deploy.sh" ]; then
+if [ -f "$REPO_DIR/scripts/notify-deploy.sh" ]; then
+  /bin/bash "$REPO_DIR/scripts/notify-deploy.sh" "$REPORT" || true
+elif [ -x "$HOME/notify-deploy.sh" ]; then
   "$HOME/notify-deploy.sh" "$REPORT" || true
 fi

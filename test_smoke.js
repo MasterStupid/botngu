@@ -582,6 +582,16 @@ async function send(text, uid = 'u1', name = 'Alice', chatId = 'c1') {
   if (fs.existsSync(pauseTmp)) fs.unlinkSync(pauseTmp);
   delete process.env.VPS_PAUSE_FILE;
 
+  // 13. Detailed Deploy commands (deploy help, deploy status, deploy log)
+  const histTmp = path.join(__dirname, '.test-deploy-history.log');
+  process.env.DEPLOY_HISTORY_FILE = histTmp;
+  fs.writeFileSync(histTmp, '[2026-12-31 19:30:00 VN]\n🚀 TỰ ĐỘNG DEPLOY: 📦 HocVu AI\n• Phiên bản: aaa1111 → bbb2222 (+2 commit)\n---\n', 'utf8');
+  assert.match(await send('deploy log'), /LỊCH SỬ 1 LẦN DEPLOY.*aaa1111 → bbb2222/s);
+  assert.match(await send('deploy help'), /CÁCH DÙNG LỆNH DEPLOY CHI TIẾT/);
+  assert.match(await send('deploy status'), /TRẠNG THÁI PHIÊN BẢN & DEPLOY/);
+  if (fs.existsSync(histTmp)) fs.unlinkSync(histTmp);
+  delete process.env.DEPLOY_HISTORY_FILE;
+
   // Backup file (.bak) verified
   assert.ok(fs.existsSync(DATA_FILE + '.bak'), 'data.json.bak should exist for crash recovery');
 
